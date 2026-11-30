@@ -391,6 +391,7 @@ impl<'a> RubyOperationBuilder<'a> {
 
         if method_receiver.is_none()
             && let Some(receiver) = node.receiver()
+            && receiver.as_constant_path_node().is_none()
         {
             self.visit(&receiver);
         }
@@ -445,7 +446,9 @@ impl<'a> RubyOperationBuilder<'a> {
             },
             Some(ruby_prism::Node::CallNode { .. }) => {
                 let call_node = receiver.unwrap().as_call_node().unwrap();
-                if call_node.name().as_slice() == b"singleton_class" {
+                // A dynamic `foo::Bar` receiver fails here and is diagnosed again when the call is visited
+                if call_node.name().as_slice() == b"singleton_class" && !is_dynamic_constant_path(call_node.receiver())
+                {
                     is_singleton_name = true;
                     self.method_receiver(call_node.receiver().as_ref(), call_node.location())
                 } else {
@@ -854,6 +857,10 @@ impl<'a> RubyOperationBuilder<'a> {
                         Offset::from_prism_location(&arg.location()),
                         "Dynamic mixin argument".to_string(),
                     );
+                    // `index_constant_reference` already reported a constant path with a dynamic parent
+                    if !matches!(arg, ruby_prism::Node::ConstantPathNode { .. }) {
+                        self.visit(&arg);
+                    }
                     None
                 }
             })
@@ -2011,6 +2018,7 @@ impl Visit<'_> for RubyOperationBuilder<'_> {
 
                 if method_receiver.is_none()
                     && let Some(receiver) = node.receiver()
+                    && receiver.as_constant_path_node().is_none()
                 {
                     self.visit(&receiver);
                 }
@@ -2230,6 +2238,17 @@ impl Visit<'_> for RubyOperationBuilder<'_> {
         self.index_method_reference("||".to_string(), &node.location(), method_receiver);
         self.visit(&node.right());
     }
+}
+
+fn is_dynamic_constant_path(node: Option<ruby_prism::Node>) -> bool {
+    node.and_then(|node| node.as_constant_path_node())
+        .and_then(|path| path.parent())
+        .is_some_and(|parent| {
+            !matches!(
+                parent,
+                ruby_prism::Node::ConstantPathNode { .. } | ruby_prism::Node::ConstantReadNode { .. }
+            )
+        })
 }
 
 #[cfg(test)]
