@@ -1478,7 +1478,7 @@ impl<'a> Resolver<'a> {
 
         match name.parent_scope() {
             ParentScope::TopLevel => {
-                let result = self.search_ancestors(*OBJECT_ID, *name.str());
+                let result = self.search_ancestors(*OBJECT_ID, &name);
 
                 if let Outcome::Resolved(declaration_id) = result {
                     self.graph.record_resolved_name(name_id, declaration_id);
@@ -1568,7 +1568,7 @@ impl<'a> Resolver<'a> {
                         Some(Declaration::Namespace(_)) => {
                             found_namespace = true;
 
-                            match self.search_ancestors(id, *name.str()) {
+                            match self.search_ancestors(id, &name) {
                                 Outcome::Resolved(declaration_id) => {
                                     self.graph.record_resolved_name(name_id, declaration_id);
                                     return Outcome::Resolved(declaration_id);
@@ -1689,7 +1689,7 @@ impl<'a> Resolver<'a> {
                             }
                             Some(Declaration::Namespace(_)) => {
                                 decl_id = Some(id);
-                                result = self.search_ancestors(id, str_id);
+                                result = self.search_ancestors(id, name);
                                 break;
                             }
                             _ => {}
@@ -1726,7 +1726,7 @@ impl<'a> Resolver<'a> {
             );
 
             if is_module || chain_incomplete {
-                let object_outcome = self.search_ancestors(*OBJECT_ID, str_id);
+                let object_outcome = self.search_ancestors(*OBJECT_ID, name);
 
                 match object_outcome {
                     // Found the constant through Object's ancestors.
@@ -1744,11 +1744,13 @@ impl<'a> Resolver<'a> {
         // When there's no nesting, we're working at the top level of a script. The top level is the magic `<main>`
         // object, which is an instance of `Object`. To resolve constants at the top level, we need to search the
         // ancestors of `Object`
-        self.search_ancestors(*OBJECT_ID, str_id)
+        self.search_ancestors(*OBJECT_ID, name)
     }
 
     /// Search for a member in a declaration's ancestor chain.
-    fn search_ancestors(&mut self, declaration_id: DeclarationId, str_id: StringId) -> Outcome {
+    fn search_ancestors(&mut self, declaration_id: DeclarationId, name: &Name) -> Outcome {
+        let str_id = *name.str();
+
         match self.linearize_ancestors(declaration_id) {
             Ancestors::Complete(ids) | Ancestors::Cyclic(ids) => ids
                 .iter()
@@ -1768,7 +1770,30 @@ impl<'a> Resolver<'a> {
                 })
                 .unwrap_or(Outcome::Unresolved),
             Ancestors::Partial(ids) => {
-                for ancestor_id in ids {
+                // Ruby looks up a mixin's constant before the later mixins are added. Later prepends come first in the
+                // chain, later includes right after the declaration itself
+                let mixin = Ancestor::Partial(name.id());
+                let later_mixins = ids
+                    .iter()
+                    .position(|ancestor| *ancestor == mixin)
+                    .map_or(0..0, |mixin_index| {
+                        let own_index = ids
+                            .iter()
+                            .position(|ancestor| *ancestor == Ancestor::Complete(declaration_id))
+                            .unwrap();
+
+                        if mixin_index < own_index {
+                            0..mixin_index
+                        } else {
+                            own_index + 1..mixin_index
+                        }
+                    });
+
+                for (index, ancestor_id) in ids.into_iter().enumerate() {
+                    if later_mixins.contains(&index) {
+                        continue;
+                    }
+
                     match ancestor_id {
                         Ancestor::Partial(name_id) => {
                             // Stop at unresolved ancestors to avoid resolving to a later one.

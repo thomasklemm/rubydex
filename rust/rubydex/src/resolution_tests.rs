@@ -1234,6 +1234,87 @@ mod include_tests {
     }
 
     #[test]
+    fn includes_resolved_through_superclass() {
+        let mut context = graph_test();
+        context.index_uri("file:///foo.rb", {
+            r"
+            class Base
+              module Rate; end
+              module Price; end
+            end
+
+            class Synth < Base
+              include Rate
+              include Price
+            end
+            "
+        });
+        context.resolve();
+
+        assert_no_diagnostics!(&context);
+
+        assert_constant_reference_to!(context, "Base::Rate", "file:///foo.rb:7:11-7:15");
+        assert_constant_reference_to!(context, "Base::Price", "file:///foo.rb:8:11-8:16");
+        assert_ancestors_eq!(
+            context,
+            "Synth",
+            [
+                "Synth",
+                "Base::Price",
+                "Base::Rate",
+                "Base",
+                "Object",
+                "Kernel",
+                "BasicObject"
+            ]
+        );
+    }
+
+    #[test]
+    fn included_constant_is_looked_up_before_later_includes() {
+        let mut context = graph_test();
+        context.index_uri("file:///foo.rb", {
+            r"
+            module Rate; end
+
+            class Base
+              module Rate; end
+              module Tax; end
+            end
+
+            module Shop
+              module Price; end
+
+              class Synth < Base
+                include Rate
+                include Tax
+                include Price
+              end
+            end
+            "
+        });
+        context.resolve();
+
+        assert_no_diagnostics!(&context);
+
+        assert_constant_reference_to!(context, "Base::Rate", "file:///foo.rb:12:13-12:17");
+        assert_ancestors_eq!(
+            context,
+            "Shop::Synth",
+            [
+                "Shop::Synth",
+                "Shop::Price",
+                "Base::Tax",
+                "Base::Rate",
+                "Base",
+                "Object",
+                "Kernel",
+                "BasicObject"
+            ]
+        );
+    }
+
+    #[test]
     fn linearizing_included_modules() {
         let mut context = graph_test();
         context.index_uri("file:///foo.rb", {
@@ -1752,6 +1833,41 @@ mod prepend_tests {
         assert_no_diagnostics!(&context);
 
         assert_ancestors_eq!(context, "Foo", ["A", "B", "Foo", "Object", "Kernel", "BasicObject"]);
+    }
+
+    #[test]
+    fn prepends_resolved_through_superclass() {
+        let mut context = graph_test();
+        context.index_uri("file:///foo.rb", {
+            r"
+            class Base
+              module Rate; end
+              module Price; end
+            end
+
+            class Synth < Base
+              prepend Rate
+              prepend Price
+            end
+            "
+        });
+        context.resolve();
+
+        assert_no_diagnostics!(&context);
+
+        assert_ancestors_eq!(
+            context,
+            "Synth",
+            [
+                "Base::Price",
+                "Base::Rate",
+                "Synth",
+                "Base",
+                "Object",
+                "Kernel",
+                "BasicObject"
+            ]
+        );
     }
 
     #[test]
