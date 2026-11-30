@@ -980,6 +980,10 @@ impl<'a> RubyIndexer<'a> {
                         Offset::from_prism_location(&arg.location()),
                         "Dynamic mixin argument".to_string(),
                     );
+                    // `index_constant_reference` already reported a constant path with a dynamic parent
+                    if !matches!(arg, ruby_prism::Node::ConstantPathNode { .. }) {
+                        self.visit(&arg);
+                    }
 
                     None
                 }
@@ -1022,6 +1026,7 @@ impl<'a> RubyIndexer<'a> {
 
         if method_receiver.is_none()
             && let Some(receiver) = node.receiver()
+            && receiver.as_constant_path_node().is_none()
         {
             self.visit(&receiver);
         }
@@ -2221,6 +2226,7 @@ impl Visit<'_> for RubyIndexer<'_> {
 
                 if method_receiver.is_none()
                     && let Some(receiver) = node.receiver()
+                    && receiver.as_constant_path_node().is_none()
                 {
                     self.visit(&receiver);
                 }
