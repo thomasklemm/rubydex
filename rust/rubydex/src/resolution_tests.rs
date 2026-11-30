@@ -48,6 +48,27 @@ mod constant_resolution_tests {
     }
 
     #[test]
+    fn resolving_references_inside_a_compact_namespace_that_starts_as_a_todo() {
+        let mut context = graph_test();
+        context.index_uri("file:///b.rb", {
+            r"
+            class A::B
+              X = 1
+              X
+            end
+            "
+        });
+        context.index_uri("file:///c.rb", {
+            r"
+            class A::B::D; end
+            "
+        });
+        context.resolve();
+
+        assert_declaration_references_count_eq!(context, "A::B::X", 1);
+    }
+
+    #[test]
     fn resolving_nested_reference() {
         let mut context = graph_test();
         context.index_uri("file:///bar.rb", {

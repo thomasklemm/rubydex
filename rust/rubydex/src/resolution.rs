@@ -1712,12 +1712,13 @@ impl<'a> Resolver<'a> {
 
             // Modules don't inherit from Object, but Ruby gives them a special fallback to Object's ancestors.
             // For incomplete ancestor chains, we also try Object as a tentative resolution to avoid unnecessary retries.
-            let is_module = nesting_decl_id.is_some_and(|id| {
-                matches!(
-                    self.graph.declarations().get(&id),
-                    Some(Declaration::Namespace(Namespace::Module(_) | Namespace::Todo(_)))
-                )
-            });
+            let nesting_decl = nesting_decl_id.and_then(|id| self.graph.declarations().get(&id));
+            let is_module = matches!(
+                nesting_decl,
+                Some(Declaration::Namespace(Namespace::Module(_) | Namespace::Todo(_)))
+            );
+            // A Todo can still become a class or module later in this pass and gain the member
+            let nesting_is_todo = matches!(nesting_decl, Some(Declaration::Namespace(Namespace::Todo(_))));
             let chain_incomplete = matches!(
                 ancestor_outcome,
                 Outcome::Retry {
@@ -1736,6 +1737,12 @@ impl<'a> Resolver<'a> {
                     // Object's chain is complete, so we indeed can't resolve this constant.
                     Outcome::Unresolved => {}
                 }
+            }
+
+            if nesting_is_todo {
+                return Outcome::Retry {
+                    partial_ancestors: false,
+                };
             }
 
             return ancestor_outcome;
