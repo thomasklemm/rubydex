@@ -3941,6 +3941,44 @@ mod mixin_tests {
     }
 
     #[test]
+    fn index_references_inside_dynamic_mixin_arguments() {
+        let context = index_source({
+            "
+            class Foo
+              include Bar[:baz]
+              prepend Qux.new(Quux)
+              extend Corge.build { Grault }
+              include self.class::Garply.build
+              prepend self.class::Waldo.new
+              extend self.class::Fred.singleton_class.build
+              include self.class::Plugh.singleton_class.singleton_class.new
+            end
+            "
+        });
+
+        assert_constant_references_eq!(
+            &context,
+            ["<Bar>", "Bar", "<Qux>", "Qux", "Quux", "<Corge>", "Corge", "Grault"]
+        );
+        assert_local_diagnostics_eq!(
+            &context,
+            [
+                "DynamicAncestor: Dynamic mixin argument (2:11-2:20)",
+                "DynamicAncestor: Dynamic mixin argument (3:11-3:24)",
+                "DynamicAncestor: Dynamic mixin argument (4:10-4:32)",
+                "DynamicConstantReference: Dynamic constant reference (5:11-5:21)",
+                "DynamicAncestor: Dynamic mixin argument (5:11-5:35)",
+                "DynamicConstantReference: Dynamic constant reference (6:11-6:21)",
+                "DynamicAncestor: Dynamic mixin argument (6:11-6:32)",
+                "DynamicConstantReference: Dynamic constant reference (7:10-7:20)",
+                "DynamicAncestor: Dynamic mixin argument (7:10-7:48)",
+                "DynamicConstantReference: Dynamic constant reference (8:11-8:21)",
+                "DynamicAncestor: Dynamic mixin argument (8:11-8:64)"
+            ]
+        );
+    }
+
+    #[test]
     fn index_mixins_self_at_top_level() {
         let context = index_source({
             "
