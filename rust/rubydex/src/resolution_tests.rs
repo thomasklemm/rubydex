@@ -90,6 +90,40 @@ mod constant_resolution_tests {
     }
 
     #[test]
+    fn resolving_reference_to_member_of_implicit_namespace() {
+        let mut context = graph_test();
+        context.index_uri("file:///a.rb", {
+            r"
+            module Foo::Bar
+              CONST = 1
+            end
+            "
+        });
+        context.index_uri("file:///b.rb", {
+            r"
+            module A::B::C
+              Foo::Bar::CONST
+            end
+            "
+        });
+        context.index_uri("file:///c.rb", {
+            r"
+            module D
+              module E
+                Foo::Bar::CONST
+              end
+            end
+            "
+        });
+        context.resolve();
+
+        assert_no_diagnostics!(&context, &[Rule::ParseWarning]);
+
+        assert_constant_reference_to!(context, "Foo::Bar::CONST", "file:///b.rb:2:13-2:18");
+        assert_constant_reference_to!(context, "Foo::Bar::CONST", "file:///c.rb:3:15-3:20");
+    }
+
+    #[test]
     fn resolving_constant_path_references_at_top_level() {
         let mut context = graph_test();
         context.index_uri("file:///bar.rb", {

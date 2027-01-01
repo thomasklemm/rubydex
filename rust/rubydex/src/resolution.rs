@@ -19,8 +19,8 @@ use crate::model::{
 enum Outcome {
     /// The constant was successfully resolved to the given declaration ID.
     Resolved(DeclarationId),
-    /// We had everything we needed to resolve this constant (all relevant ancestor chains are complete), but the member
-    /// isn't there. This is definitive: the unit can be dropped and a diagnostic emitted.
+    /// The lookup found no match. A pending definition can still add the member,
+    /// so constant references are retried while resolution makes progress.
     Unresolved,
     /// We couldn't resolve this constant right now because a dependency was missing, so it may succeed later. The unit
     /// must be placed back in the queue and retried once we have progressed further. `partial` is `true` when the
@@ -289,13 +289,8 @@ impl<'a> Resolver<'a> {
                 self.graph.record_resolved_reference(id, declaration_id);
                 self.made_progress = true;
             }
-            Outcome::Retry { .. } => {
+            Outcome::Retry { .. } | Outcome::Unresolved => {
                 self.unit_queue.push_back(unit_id);
-            }
-            Outcome::Unresolved => {
-                // If we had everything we needed to resolve this constant and still failed, then remember it as work
-                // for the next incremental resolution pass, but avoid trying again in this cycle
-                self.graph.push_work(unit_id);
             }
         }
     }
